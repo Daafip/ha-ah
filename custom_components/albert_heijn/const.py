@@ -243,6 +243,23 @@ query HaOrderTrackAndTrace($orderId: Int!) {
 }
 """
 
+# How many customers the driver visits before you ("er zijn x klanten voor
+# je"). This field appeared in the live schema between 2026-11-15 and
+# 2026-12-13, so it is the most likely to change again: it has its own query so
+# that a change cannot take the arrival window above down with it.
+STOPS_LEFT_OPERATION: Final = "HaOrderStopsLeft"
+STOPS_LEFT_QUERY: Final = """\
+query HaOrderStopsLeft($orderId: Int!) {
+  order(id: $orderId) {
+    delivery {
+      trackAndTraceV2 {
+        stopsLeftBeforeThisOrder
+      }
+    }
+  }
+}
+"""
+
 # The delivery fast lane has three speeds:
 # - idle: the regular update interval, until the delivery day starts (00:00).
 # - delivery day: every DELIVERY_DAY_INTERVAL, with track & trace, because AH

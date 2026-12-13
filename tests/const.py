@@ -72,6 +72,7 @@ LIVE_DELIVERY = DeliveryInfo(
     message=ETA_MESSAGE,
     estimated="2026-11-15T15:30:00+01:00",
 )
+STOPS_LEFT = 3  # "Er zijn 3 klanten voor je."
 TRACK_AND_TRACE = TrackAndTrace(
     type="ON_THE_WAY",
     message=ETA_MESSAGE,
@@ -99,6 +100,7 @@ def make_client() -> AsyncMock:
     client.async_get_receipts.return_value = RECEIPTS
     client.async_get_deliveries.return_value = DELIVERIES
     client.async_get_track_and_trace.return_value = None
+    client.async_get_stops_left.return_value = None
     client.async_get_member_id.return_value = MEMBER_ID
     client.async_get_miles.return_value = MILES
     client.async_get_premium_savings.return_value = PREMIUM_SAVINGS

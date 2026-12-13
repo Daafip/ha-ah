@@ -29,6 +29,7 @@ from .const import (
     LIVE_NOW,
     MEMBER_ID,
     REFRESH_TOKEN,
+    STOPS_LEFT,
     TRACK_AND_TRACE,
     make_client,
 )
@@ -78,6 +79,7 @@ async def test_every_sensor_has_icon_and_name_translations(hass: HomeAssistant):
         "basket",
         "delivery_eta",
         "delivery_eta_end",
+        "delivery_stops_left",
         "delivery_status",
     )
     for key in keys:
@@ -188,6 +190,7 @@ def _live_client(delivery=LIVE_DELIVERY):
     client = make_client()
     client.async_get_deliveries.return_value = [delivery, *DELIVERIES]
     client.async_get_track_and_trace.return_value = TRACK_AND_TRACE
+    client.async_get_stops_left.return_value = STOPS_LEFT
     return client
 
 
@@ -208,12 +211,15 @@ async def test_delivery_sensors_while_the_driver_is_on_the_way(hass: HomeAssista
     assert eta_end.state == "2026-11-15T14:45:00+00:00"  # 15:45 in Amsterdam
     assert eta_end.attributes["device_class"] == "timestamp"
 
+    assert hass.states.get(_entity_id(hass, "delivery_stops_left")).state == "3"
+
     status = hass.states.get(_entity_id(hass, "delivery_status"))
     assert status.state == "IN_TRANSIT"
     assert status.attributes["status_description"] == "Onderweg"
     assert status.attributes["tracking_type"] == "ON_THE_WAY"
     assert status.attributes["message"] == ETA_MESSAGE
     assert status.attributes["delivered_at"] is None
+    assert status.attributes["stops_left"] == 3
     assert status.attributes["delivery_day"] is True
     assert status.attributes["live"] is True
     assert status.attributes["start_time"] == "15:00"
@@ -226,6 +232,7 @@ async def test_delivery_sensors_before_the_delivery_day(hass: HomeAssistant):
     assert eta.state == "unknown"
     assert "eta_start" not in eta.attributes
     assert hass.states.get(_entity_id(hass, "delivery_eta_end")).state == "unknown"
+    assert hass.states.get(_entity_id(hass, "delivery_stops_left")).state == "unknown"
 
     status = hass.states.get(_entity_id(hass, "delivery_status"))
     assert status.state == "PLANNED"
@@ -282,6 +289,7 @@ async def test_delivery_window_appears_at_midnight_and_follows_shifts(hass: Home
 
     assert hass.states.get(eta_id).state == "2026-11-15T14:40:00+00:00"
     assert hass.states.get(eta_end_id).state == "2026-11-15T15:10:00+00:00"
+    assert hass.states.get(_entity_id(hass, "delivery_stops_left")).state == "3"
     assert hass.states.get(eta_id).attributes["eta_end"] == "2026-11-15T16:10:00+01:00"
     assert client.async_get_track_and_trace.await_count == 2
 
@@ -299,6 +307,7 @@ async def test_delivery_sensors_unavailable_when_details_fail_but_rest_keeps_wor
 
     assert hass.states.get(_entity_id(hass, "delivery_eta")).state == "unavailable"
     assert hass.states.get(_entity_id(hass, "delivery_eta_end")).state == "unavailable"
+    assert hass.states.get(_entity_id(hass, "delivery_stops_left")).state == "unavailable"
     assert hass.states.get(_entity_id(hass, "delivery_status")).state == "unavailable"
     # The plain query behind the calendar and this sensor is untouched.
     assert hass.states.get(_entity_id(hass, "next_delivery")).state != "unknown"

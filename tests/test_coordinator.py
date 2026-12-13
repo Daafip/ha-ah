@@ -36,6 +36,7 @@ from .const import (
     PREMIUM_SAVINGS,
     SAVING_GOAL,
     SETTLEMENTS_TOTAL,
+    STOPS_LEFT,
     TRACK_AND_TRACE,
     make_client,
 )
@@ -192,6 +193,7 @@ def _live_client(tracking=TRACK_AND_TRACE, delivery=LIVE_DELIVERY):
     client = make_client()
     client.async_get_deliveries.return_value = [DELIVERIES[0], delivery, DELIVERIES[1]]
     client.async_get_track_and_trace.return_value = tracking
+    client.async_get_stops_left.return_value = STOPS_LEFT
     return client
 
 
@@ -209,12 +211,14 @@ async def test_delivery_idle_when_next_delivery_is_far_away(hass: HomeAssistant,
     assert data.delivery_day is False
     assert data.live is False
     assert data.tracking is None
+    assert data.stops_left is None
     assert data.eta_start is None
     assert data.eta_end is None
     assert data.message is None
     assert coordinator.update_interval == DEFAULT_UPDATE_INTERVAL
     client.async_get_deliveries.assert_awaited_once_with(detailed=True)
     client.async_get_track_and_trace.assert_not_awaited()
+    client.async_get_stops_left.assert_not_awaited()
 
 
 async def test_delivery_live_fetches_track_and_trace(hass: HomeAssistant, freezer):
@@ -227,11 +231,13 @@ async def test_delivery_live_fetches_track_and_trace(hass: HomeAssistant, freeze
     assert data.delivery_day is True
     assert data.live is True
     assert data.tracking == TRACK_AND_TRACE
+    assert data.stops_left == STOPS_LEFT
     assert data.eta_start == datetime.fromisoformat(_amsterdam("15:15"))
     assert data.eta_end == datetime.fromisoformat(_amsterdam("15:45"))
     assert data.message == ETA_MESSAGE
     assert coordinator.update_interval == DELIVERY_LIVE_INTERVAL
     client.async_get_track_and_trace.assert_awaited_once_with(777)
+    client.async_get_stops_left.assert_awaited_once_with(777)
 
 
 @pytest.mark.parametrize(
@@ -254,6 +260,7 @@ async def test_delivery_the_day_before_idles_until_midnight(hass: HomeAssistant,
     assert data.tracking is None
     assert coordinator.update_interval == expected_interval
     client.async_get_track_and_trace.assert_not_awaited()
+    client.async_get_stops_left.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -274,10 +281,12 @@ async def test_delivery_day_follows_the_eta_window(hass: HomeAssistant, freezer,
     assert data.delivery_day is True
     assert data.live is False
     assert data.tracking == TRACK_AND_TRACE
+    assert data.stops_left == STOPS_LEFT
     assert data.eta_start == datetime.fromisoformat(_amsterdam("15:15"))
     assert data.eta_end == datetime.fromisoformat(_amsterdam("15:45"))
     assert coordinator.update_interval == expected_interval
     client.async_get_track_and_trace.assert_awaited_once_with(777)
+    client.async_get_stops_left.assert_awaited_once_with(777)
 
 
 @pytest.mark.parametrize("now", ["14:00", "16:59", "17:30"])  # lead, slot, running late
@@ -300,6 +309,7 @@ async def test_delivery_moves_on_once_the_slot_is_long_over(hass: HomeAssistant,
     assert data.live is False
     assert coordinator.update_interval == DEFAULT_UPDATE_INTERVAL
     client.async_get_track_and_trace.assert_not_awaited()
+    client.async_get_stops_left.assert_not_awaited()
 
 
 @pytest.mark.parametrize("now", ["11:00", "15:20"])  # early on the day, and while live
@@ -326,6 +336,7 @@ async def test_delivery_with_final_status_is_not_tracked(hass: HomeAssistant, fr
     assert data.live is False
     assert coordinator.update_interval == DEFAULT_UPDATE_INTERVAL
     client.async_get_track_and_trace.assert_not_awaited()
+    client.async_get_stops_left.assert_not_awaited()
 
 
 async def test_delivery_falls_back_to_fulfillment_when_track_and_trace_fails(hass: HomeAssistant, freezer):
@@ -341,6 +352,41 @@ async def test_delivery_falls_back_to_fulfillment_when_track_and_trace_fails(has
     assert data.eta_end is None
     assert data.message == ETA_MESSAGE
     assert coordinator.update_interval == DELIVERY_LIVE_INTERVAL
+
+
+async def test_delivery_stops_left_and_track_and_trace_fail_independently(hass: HomeAssistant, freezer):
+    freezer.move_to(LIVE_NOW)
+    client = _live_client()
+    client.async_get_stops_left.side_effect = AhApiError('Cannot query field "stopsLeftBeforeThisOrder"')
+    coordinator = await _make_delivery_coordinator(hass, client)
+    data = await coordinator._async_update_data()
+    assert data.stops_left is None
+    assert data.tracking == TRACK_AND_TRACE  # the ETA window survives
+    assert data.live is True
+
+    client.async_get_stops_left.side_effect = None
+    client.async_get_track_and_trace.side_effect = AhApiError("Subgraph errors redacted")
+    data = await coordinator._async_update_data()
+    assert data.stops_left == STOPS_LEFT
+    assert data.tracking is None
+
+
+async def test_delivery_stops_left_auth_error_triggers_reauth(hass: HomeAssistant, freezer):
+    freezer.move_to(LIVE_NOW)
+    client = _live_client()
+    client.async_get_stops_left.side_effect = AhAuthError("expired")
+    coordinator = await _make_delivery_coordinator(hass, client)
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()
+
+
+async def test_delivery_unexpected_error_raises(hass: HomeAssistant, freezer):
+    freezer.move_to(LIVE_NOW)
+    client = _live_client()
+    client.async_get_stops_left.side_effect = RuntimeError("bug, not an API failure")
+    coordinator = await _make_delivery_coordinator(hass, client)
+    with pytest.raises(RuntimeError):
+        await coordinator._async_update_data()
 
 
 async def test_delivery_without_any_eta(hass: HomeAssistant, freezer):

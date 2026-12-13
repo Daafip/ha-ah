@@ -17,6 +17,7 @@ from custom_components.albert_heijn.api import (
     parse_koopzegels,
     parse_list_items,
     parse_receipts,
+    parse_stops_left,
     parse_track_and_trace,
 )
 from custom_components.albert_heijn.const import (
@@ -318,6 +319,42 @@ def test_parse_track_and_trace_delivered():
 def test_parse_track_and_trace_bad_shape_raises():
     with pytest.raises(AhApiError):
         parse_track_and_trace({"order": {"delivery": {"trackAndTraceV2": ["not", "an", "object"]}}})
+
+
+async def test_get_stops_left(session):
+    client = AhApiClient(session, refresh_token=REFRESH_TOKEN)
+    body = {"data": {"order": {"delivery": {"trackAndTraceV2": {"stopsLeftBeforeThisOrder": 3}}}}}
+    with aioresponses() as mock:
+        mock.post(TOKEN_REFRESH_URL, payload=TOKEN_RESPONSE)
+        mock.post(GRAPHQL_URL, payload=body)
+        stops = await client.async_get_stops_left(777)
+        request = _graphql_request(mock)
+    assert stops == 3
+    assert request["operationName"] == "HaOrderStopsLeft"
+    assert request["variables"] == {"orderId": 777}
+    # Its own query: a change to this new field cannot break the ETA window.
+    assert "etaBlock" not in request["query"]
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ({"order": {"delivery": {"trackAndTraceV2": {"stopsLeftBeforeThisOrder": 0}}}}, 0),
+        ({"order": {"delivery": {"trackAndTraceV2": {"stopsLeftBeforeThisOrder": "2"}}}}, 2),
+        ({"order": {"delivery": {"trackAndTraceV2": {"stopsLeftBeforeThisOrder": None}}}}, None),
+        ({"order": {"delivery": {"trackAndTraceV2": {"stopsLeftBeforeThisOrder": -1}}}}, None),
+        ({"order": {"delivery": {"trackAndTraceV2": None}}}, None),
+        ({"order": {"delivery": None}}, None),
+        ({"order": None}, None),
+    ],
+)
+def test_parse_stops_left(data, expected):
+    assert parse_stops_left(data) == expected
+
+
+def test_parse_stops_left_bad_value_raises():
+    with pytest.raises(AhApiError):
+        parse_stops_left({"order": {"delivery": {"trackAndTraceV2": {"stopsLeftBeforeThisOrder": "veel"}}}})
 
 
 def test_parse_deliveries_bad_shape_raises():

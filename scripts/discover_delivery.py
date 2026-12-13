@@ -77,6 +77,7 @@ query DiscoverOrder($orderId: Int!) {
         message
         etaBlock { type range { start end } }
         realisedDeliveryTime
+        stopsLeftBeforeThisOrder
       }
     }
   }

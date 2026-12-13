@@ -36,6 +36,7 @@ async def async_setup_entry(
             AhBasketSensor(coordinator, member_id),
             AhDeliveryEtaSensor(coordinator.delivery_coordinator, member_id),
             AhDeliveryEtaEndSensor(coordinator.delivery_coordinator, member_id),
+            AhDeliveryStopsLeftSensor(coordinator.delivery_coordinator, member_id),
             AhDeliveryStatusSensor(coordinator.delivery_coordinator, member_id),
         ]
     )
@@ -300,6 +301,17 @@ class AhDeliveryEtaEndSensor(AhDeliverySensor):
         return self._data.eta_end
 
 
+class AhDeliveryStopsLeftSensor(AhDeliverySensor):
+    """How many customers the driver visits before you ("er zijn x klanten voor je")."""
+
+    _attr_translation_key = "delivery_stops_left"
+
+    @property
+    def native_value(self) -> int | None:
+        """Customers ahead of you; None until AH publishes the route (and after delivery)."""
+        return self._data.stops_left
+
+
 class AhDeliveryStatusSensor(AhDeliverySensor):
     """Status of the current or next delivery, refreshed quickly while it is under way."""
 
@@ -323,6 +335,7 @@ class AhDeliveryStatusSensor(AhDeliverySensor):
             "tracking_type": tracking.type if tracking else None,
             "message": data.message,
             "delivered_at": tracking.delivered_at if tracking else None,
+            "stops_left": data.stops_left,
             "delivery_day": data.delivery_day,
             "live": data.live,
             "date": delivery.date,

@@ -19,6 +19,7 @@ Albert Heijn digital **koopzegels** as a sensor.
 | **Deliveries** (calendar) | All delivery slots as calendar events |
 | **Delivery ETA** | When the driver expects to arrive, once AH narrows the slot down — see [Delivery tracking](#delivery-tracking) |
 | **Delivery ETA end** | End of that arrival window |
+| **Customers ahead** | How many customers the driver visits before you ("er zijn x klanten voor je") |
 | **Delivery status** | Status of the current or next delivery, with AH's track & trace message |
 | **Air Miles** | Air Miles balance (if linked) |
 | **Premium savings** | Total saved through the Premium subscription |
@@ -45,20 +46,22 @@ apply to your account, they show *unknown* while koopzegels keeps working.
 
 On the delivery day the AH app narrows the slot down to a half-hour window ("Onze
 bezorger verwacht tussen 15:15 en 15:45 uur bij je te zijn"), and it can still move that
-window during the day. **Delivery ETA**, **Delivery ETA end** and **Delivery status**
-follow it, polling more often the closer the delivery gets:
+window during the day. Once the driver is on the way it also says how many customers come
+before you. **Delivery ETA**, **Delivery ETA end**, **Customers ahead** and **Delivery
+status** follow this, polling more often the closer the delivery gets:
 
 | When | Polls every |
 | --- | --- |
 | Before the delivery day | The regular update interval, waking up at midnight |
-| On the delivery day | 10 minutes, including the arrival window |
+| On the delivery day | 10 minutes, including the arrival window and customers ahead |
 | From an hour before the slot until delivered (at the latest an hour after the slot ends) | 3 minutes |
 
 | Entity | State | Attributes |
 | --- | --- | --- |
 | **Delivery ETA** | Start of the expected arrival window; *unknown* until AH publishes one | `eta_start`, `eta_end`, `message` (AH's own wording), `order_id` |
 | **Delivery ETA end** | End of the expected arrival window; *unknown* until AH publishes one | — |
-| **Delivery status** | The delivery status as the API names it | `status_description`, `tracking_type`, `message`, `delivered_at`, `delivery_day` (10-minute polling active), `live` (3-minute polling active), `date`, `start_time`, `end_time`, `order_id` |
+| **Customers ahead** | Customers the driver visits before you; *unknown* until AH publishes the route, and again after delivery | — |
+| **Delivery status** | The delivery status as the API names it | `status_description`, `tracking_type`, `message`, `delivered_at`, `stops_left`, `delivery_day` (10-minute polling active), `live` (3-minute polling active), `date`, `start_time`, `end_time`, `order_id` |
 
 See [the push notification example](#automation--push-notification-with-the-delivery-eta)
 for getting the window on your phone.
@@ -328,6 +331,9 @@ actions:
         {% else %}
         Bezorger verwacht rond {{ start | as_timestamp | timestamp_custom('%H:%M') }}.
         {% endif %}
+        {% if has_value('sensor.albert_heijn_customers_ahead') %}
+        Er zijn nog {{ states('sensor.albert_heijn_customers_ahead') }} klanten voor je.
+        {% endif %}
 mode: restart
 ```
 
@@ -335,6 +341,33 @@ To pass on AH's own sentence instead, use
 `{{ state_attr('sensor.albert_heijn_delivery_eta', 'message') }}` as the message. For a ping on every
 status change (packed, on its way, delivered), trigger on
 `sensor.albert_heijn_delivery_status` the same way.
+
+### Automation — almost your turn
+
+The customer count changes at every stop, so notifying on each change gets noisy. This
+one only speaks up for the last two:
+
+```yaml
+alias: "AH: bijna aan de beurt"
+triggers:
+  - trigger: state
+    entity_id: sensor.albert_heijn_customers_ahead
+    not_from: [unavailable]
+    not_to: [unavailable, unknown]
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.state | int(99) <= 2 }}"
+actions:
+  - action: notify.mobile_app_<phone>
+    data:
+      title: "🛒 Albert Heijn"
+      message: >-
+        {% set n = trigger.to_state.state | int %}
+        {% if n == 0 %}Jij bent de volgende!
+        {% elif n == 1 %}Er is nog 1 klant voor je.
+        {% else %}Er zijn nog {{ n }} klanten voor je.{% endif %}
+mode: queued
+```
 
 ### Complex automation — store-zone notification
 

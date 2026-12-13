@@ -76,6 +76,8 @@ class AhDeliveryData:
     delivery: DeliveryInfo | None = None
     # Only fetched on the delivery day itself; None before it.
     tracking: TrackAndTrace | None = None
+    # Customers the driver visits before you; fetched like ``tracking``.
+    stops_left: int | None = None
     delivery_day: bool = False  # polling at the delivery-day interval (or faster)
     live: bool = False  # polling at the fast interval right now
 
@@ -287,21 +289,25 @@ class AhDeliveryCoordinator(DataUpdateCoordinator[AhDeliveryData]):
         live = not done and _reached(_live_start(delivery), now)
         delivery_day = live or (not done and _reached(_day_start(delivery), now))
 
-        tracking = None
+        tracking = stops_left = None
         if delivery_day and delivery.order_id is not None:
-            try:
-                tracking = await self.client.async_get_track_and_trace(delivery.order_id)
-            except AhAuthError as err:
-                raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
-            except AhApiError as err:
-                # Best-effort: the message and estimate of the fulfillment remain.
-                _LOGGER.debug("track and trace unavailable: %s", err)
+            # Both best-effort and independent: without track & trace the
+            # message and estimate of the fulfillment remain.
+            tracking, stops_left = await asyncio.gather(
+                self.client.async_get_track_and_trace(delivery.order_id),
+                self.client.async_get_stops_left(delivery.order_id),
+                return_exceptions=True,
+            )
+            tracking = _best_effort("track and trace", tracking)
+            stops_left = _best_effort("stops left", stops_left)
             if tracking is not None and tracking.delivered_at:
                 # Delivered: keep this last snapshot, stop hurrying.
                 done, delivery_day, live = True, False, False
 
         self.update_interval = self._next_interval(delivery, done, delivery_day, live, now)
-        return AhDeliveryData(delivery=delivery, tracking=tracking, delivery_day=delivery_day, live=live)
+        return AhDeliveryData(
+            delivery=delivery, tracking=tracking, stops_left=stops_left, delivery_day=delivery_day, live=live
+        )
 
     @staticmethod
     def _current_delivery(deliveries: list[DeliveryInfo], now: datetime) -> DeliveryInfo | None:
@@ -342,6 +348,18 @@ def _live_start(delivery: DeliveryInfo) -> datetime | None:
 
 def _reached(moment: datetime | None, now: datetime) -> bool:
     return moment is not None and now >= moment
+
+
+def _best_effort(name: str, result):
+    """Unwrap a gather result: auth errors start reauth, other API errors become None."""
+    if isinstance(result, AhAuthError):
+        raise ConfigEntryAuthFailed(f"Authentication failed: {result}") from result
+    if isinstance(result, AhApiError):
+        _LOGGER.debug("%s unavailable: %s", name, result)
+        return None
+    if isinstance(result, BaseException):
+        raise result
+    return result
 
 
 class AhListCoordinator(DataUpdateCoordinator[list[AhListItem]]):

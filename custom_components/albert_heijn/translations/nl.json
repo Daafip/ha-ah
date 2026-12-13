@@ -91,6 +91,9 @@
       "delivery_eta_end": {
         "name": "Verwachte bezorgtijd (eind)"
       },
+      "delivery_stops_left": {
+        "name": "Klanten voor je"
+      },
       "delivery_status": {
         "name": "Bezorgstatus"
       }

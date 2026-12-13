@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
+### Added
+
+- **Customers ahead** sensor: how many customers the driver visits before
+  you, as in the app's "er zijn x klanten voor je". Fetched on the delivery
+  day alongside the arrival window, and also a `stops_left` attribute on
+  **Delivery status**. The field (`stopsLeftBeforeThisOrder`) appeared in the
+  AH schema only recently, so it has its own query: if AH changes it, only
+  this sensor goes *unknown* and the ETA sensors keep working.
+- README: the ETA notification mentions the customer count, and a new
+  "almost your turn" example notifies for the last two stops.
+
 ## [0.9.0] - 2026-11-21
 
 ### Added

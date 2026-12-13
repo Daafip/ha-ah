@@ -91,6 +91,9 @@
       "delivery_eta_end": {
         "name": "Delivery ETA end"
       },
+      "delivery_stops_left": {
+        "name": "Customers ahead"
+      },
       "delivery_status": {
         "name": "Delivery status"
       }

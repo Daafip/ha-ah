@@ -52,6 +52,9 @@
       "delivery_eta_end": {
         "default": "mdi:clock-end"
       },
+      "delivery_stops_left": {
+        "default": "mdi:account-clock"
+      },
       "delivery_status": {
         "default": "mdi:truck-check"
       }

@@ -41,6 +41,8 @@ from .const import (
     SETTLEMENTS_OPERATION,
     SETTLEMENTS_QUERY,
     SHOPPINGLIST_ITEMS_URL,
+    STOPS_LEFT_OPERATION,
+    STOPS_LEFT_QUERY,
     TOKEN_EXPIRY_MARGIN,
     TOKEN_REFRESH_URL,
     TOKEN_URL,
@@ -228,6 +230,22 @@ def parse_track_and_trace(data: dict[str, Any]) -> TrackAndTrace | None:
         raise AhApiError(f"Unexpected track and trace response: {err!r}") from err
 
 
+def parse_stops_left(data: dict[str, Any]) -> int | None:
+    """How many stops the driver makes before this order; None when unknown.
+
+    A negative count is treated as unknown: what it would mean is unclear.
+    """
+    try:
+        trace = ((data.get("order") or {}).get("delivery") or {}).get("trackAndTraceV2") or {}
+        value = trace.get("stopsLeftBeforeThisOrder")
+        if value is None:
+            return None
+        stops = int(value)
+    except (AttributeError, TypeError, ValueError) as err:
+        raise AhApiError(f"Unexpected stops left response: {err!r}") from err
+    return stops if stops >= 0 else None
+
+
 def parse_koopzegels(data: dict[str, Any]) -> KoopzegelsData:
     """Map the GraphQL ``data`` payload onto :class:`KoopzegelsData`.
 
@@ -356,6 +374,11 @@ class AhApiClient:
         """Fetch the live track & trace (ETA window, message) of one order."""
         data = await self._async_graphql(TRACK_AND_TRACE_OPERATION, TRACK_AND_TRACE_QUERY, {"orderId": order_id})
         return parse_track_and_trace(data)
+
+    async def async_get_stops_left(self, order_id: int) -> int | None:
+        """Fetch how many customers the driver visits before this order."""
+        data = await self._async_graphql(STOPS_LEFT_OPERATION, STOPS_LEFT_QUERY, {"orderId": order_id})
+        return parse_stops_left(data)
 
     async def async_get_miles(self) -> int:
         """Fetch the Air Miles balance."""
